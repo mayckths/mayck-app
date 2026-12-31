@@ -23,7 +23,7 @@ const VIEW = new THREE.Vector3(1, 1, 1).normalize();       // toward the camera
 // ---------- Renderer ----------
 const canvas = $('stage');
 let renderer;
-try { renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true }); }
+try { renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, stencil: true }); }
 catch (e) { $('fail').hidden = false; throw e; }
 renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
 const scene = new THREE.Scene();
@@ -199,52 +199,44 @@ function fill(mesh, cells) {
   };
 })();
 
-// IV. The impossible cube: a thick frame that turns all the way round. Whichever upright is farthest from you is
-// always drawn in front of the near top bars, and the two far bottom bars in front of the nearest upright.
-// The far corner hands over to the next one exactly when it sits on the outline, so the swap is never seen.
+// IV. The impossible cube: an honest frame that turns all the way round, with two rules broken. Whichever upright
+// is farthest from you is drawn in front of the two near top bars, and the two far bottom bars are drawn in front
+// of the nearest upright. Nothing is drawn twice: the near bars are simply not painted where the far ones show
+// (a stencil mask), so every joint stays clean. The roles hand over while the bars sit on the outline.
 (function wrongCube() {
   const P = pieces[3], g = new THREE.Group(), S = 3.1, th = 0.8;
   P.group.add(g);
-  const front = new THREE.ShaderMaterial({ uniforms: tones, vertexShader, fragmentShader, depthTest: false });
-  const far = [];
-  for (const a of [-S, S]) for (const b of [-S, S]) {
-    box(g, th, S * 2 + th, th, a, 0, b);
-    box(g, S * 2 - th, th, th, 0, a, b);
-    box(g, th, th, S * 2 - th, a, b, 0);
-  }
-  // Open-ended copies of the far bars, drawn last. Each stops short of the joints it should still pass behind.
-  const tube = (axis) => {
-    const b = new THREE.BoxGeometry(1, 1, 1), skip = { x: 0, y: 2, z: 4 }[axis], keep = [];
-    for (let f = 0; f < 6; f++) if (f !== skip && f !== skip + 1) keep.push(...b.index.array.slice(f * 6, f * 6 + 6));
-    b.setIndex(keep);
-    return b;
+  const shader = { uniforms: tones, vertexShader, fragmentShader };
+  // The mask uses the very same shader as the bars, so its depth matches theirs bit for bit.
+  const mark = (bit) => new THREE.ShaderMaterial({ ...shader, colorWrite: false, depthWrite: false, stencilWrite: true, stencilFunc: THREE.AlwaysStencilFunc, stencilRef: bit, stencilWriteMask: bit, stencilZPass: THREE.ReplaceStencilOp });
+  const yield_ = (bit) => new THREE.ShaderMaterial({ ...shader, stencilWrite: true, stencilFunc: THREE.NotEqualStencilFunc, stencilRef: bit, stencilFuncMask: bit, stencilWriteMask: 0 });
+  const markUpright = mark(1), markBottom = mark(2), topYields = yield_(1), uprightYields = yield_(2);
+  const bars = [];
+  const add = (kind, key, w, h, d, x, y, z) => {
+    const mesh = box(g, w, h, d, x, y, z), ghost = box(g, w, h, d, x, y, z, kind === 'upright' ? markUpright : markBottom);
+    ghost.renderOrder = 1; ghost.visible = false;
+    bars.push({ kind, key, mesh, ghost });
   };
-  const tubes = { x: tube('x'), y: tube('y'), z: tube('z') }, LEN = S * 2 - th * 1.7;
-  const overlay = (axis, x, y, z, order) => {
-    const m = new THREE.Mesh(tubes[axis], front);
-    m.scale.set(axis === 'x' ? LEN : th, axis === 'y' ? LEN : th, axis === 'z' ? LEN : th);
-    m.position.set(x, y, z); m.renderOrder = order;
-    g.add(m);
-    return m;
-  };
-  for (const x of [-S, S]) for (const z of [-S, S]) {
-    const inX = -Math.sign(x), inZ = -Math.sign(z), half = LEN / 2 + th / 2;
-    far.push({ x, z, parts: [
-      overlay('y', x, -S + half, z, 2),                           // the far upright, from its foot to just under the top
-      overlay('x', x + inX * half, -S, z, 3),                     // the two far bottom bars, from the corner inward
-      overlay('z', x, -S, z + inZ * half, 3),
-    ] });
+  for (const a of [-S, S]) {
+    for (const b of [-S, S]) add('upright', a + ',' + b, th, S * 2 + th, th, a, 0, b);
+    add('topX', a, S * 2 - th, th, th, 0, S, a); add('topZ', a, th, th, S * 2 - th, a, S, 0);
+    add('botX', a, S * 2 - th, th, th, 0, -S, a); add('botZ', a, th, th, S * 2 - th, a, -S, 0);
   }
   P.update = (t) => {
     const a = t * 0.22 + 0.35, c = Math.cos(a), s = Math.sin(a);
     g.rotation.y = a;
     g.scale.setScalar(1 + pulse * 0.05);
-    let pick = far[0], least = Infinity;
-    for (const f of far) {
-      const depth = f.x * (c - s) + f.z * (s + c);                // how near this corner is to the eye
-      if (depth < least) { least = depth; pick = f; }
+    let fx = S, fz = S, least = Infinity;                         // find the corner farthest from the eye
+    for (const x of [-S, S]) for (const z of [-S, S]) { const depth = x * (c - s) + z * (s + c); if (depth < least) { least = depth; fx = x; fz = z; } }
+    for (const b of bars) {
+      const farUpright = b.kind === 'upright' && b.key === fx + ',' + fz;
+      const nearUpright = b.kind === 'upright' && b.key === -fx + ',' + -fz;
+      const farBottom = (b.kind === 'botX' && b.key === fz) || (b.kind === 'botZ' && b.key === fx);
+      const nearTop = (b.kind === 'topX' && b.key === -fz) || (b.kind === 'topZ' && b.key === -fx);
+      b.ghost.visible = farUpright || farBottom;
+      b.mesh.material = nearTop ? topYields : nearUpright ? uprightYields : solid;
+      b.mesh.renderOrder = nearTop || nearUpright ? 2 : 0;
     }
-    for (const f of far) for (const m of f.parts) m.visible = f === pick;
   };
 })();
 
