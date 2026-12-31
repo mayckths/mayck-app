@@ -199,27 +199,52 @@ function fill(mesh, cells) {
   };
 })();
 
-// IV. The impossible cube: a thick frame held at one angle. Its farthest upright passes in front of a near top
-// bar, and a far bottom bar passes in front of the nearest upright.
+// IV. The impossible cube: a thick frame that turns all the way round. Whichever upright is farthest from you is
+// always drawn in front of the near top bars, and the two far bottom bars in front of the nearest upright.
+// The far corner hands over to the next one exactly when it sits on the outline, so the swap is never seen.
 (function wrongCube() {
-  const P = pieces[3], g = new THREE.Group(), S = 3.1, th = 0.85;
+  const P = pieces[3], g = new THREE.Group(), S = 3.1, th = 0.8;
   P.group.add(g);
+  const front = new THREE.ShaderMaterial({ uniforms: tones, vertexShader, fragmentShader, depthTest: false });
+  const far = [];
   for (const a of [-S, S]) for (const b of [-S, S]) {
     box(g, th, S * 2 + th, th, a, 0, b);
     box(g, S * 2 - th, th, th, 0, a, b);
     box(g, th, th, S * 2 - th, a, b, 0);
   }
-  const front = new THREE.ShaderMaterial({ uniforms: tones, vertexShader, fragmentShader, depthTest: false });
-  const upright = box(g, th, S * 2 - th * 1.02, th, -S, 0, -S, front);          // far corner upright
-  const rail = box(g, S * 2 - th * 1.02, th, th, 0, -S, -S, front);             // far bottom bar
-  rail.renderOrder = 2; upright.renderOrder = 3;
-  const heart = new THREE.Mesh(new THREE.OctahedronGeometry(0.55), bright);
-  g.add(heart);
+  // Open-ended copies of the far bars, drawn last. Each stops short of the joints it should still pass behind.
+  const tube = (axis) => {
+    const b = new THREE.BoxGeometry(1, 1, 1), skip = { x: 0, y: 2, z: 4 }[axis], keep = [];
+    for (let f = 0; f < 6; f++) if (f !== skip && f !== skip + 1) keep.push(...b.index.array.slice(f * 6, f * 6 + 6));
+    b.setIndex(keep);
+    return b;
+  };
+  const tubes = { x: tube('x'), y: tube('y'), z: tube('z') }, LEN = S * 2 - th * 1.7;
+  const overlay = (axis, x, y, z, order) => {
+    const m = new THREE.Mesh(tubes[axis], front);
+    m.scale.set(axis === 'x' ? LEN : th, axis === 'y' ? LEN : th, axis === 'z' ? LEN : th);
+    m.position.set(x, y, z); m.renderOrder = order;
+    g.add(m);
+    return m;
+  };
+  for (const x of [-S, S]) for (const z of [-S, S]) {
+    const inX = -Math.sign(x), inZ = -Math.sign(z), half = LEN / 2 + th / 2;
+    far.push({ x, z, parts: [
+      overlay('y', x, -S + half, z, 2),                           // the far upright, from its foot to just under the top
+      overlay('x', x + inX * half, -S, z, 3),                     // the two far bottom bars, from the corner inward
+      overlay('z', x, -S, z + inZ * half, 3),
+    ] });
+  }
   P.update = (t) => {
-    g.rotation.y = 0.35 + Math.sin(t * 0.4) * 0.08;               // it only sways: the wrong crossings need this angle
-    heart.rotation.set(t * 0.7, t, 0);
-    heart.position.y = 0.9 + Math.sin(t * 1.2) * 0.3;
-    heart.scale.setScalar(1 + pulse * 0.6);
+    const a = t * 0.22 + 0.35, c = Math.cos(a), s = Math.sin(a);
+    g.rotation.y = a;
+    g.scale.setScalar(1 + pulse * 0.05);
+    let pick = far[0], least = Infinity;
+    for (const f of far) {
+      const depth = f.x * (c - s) + f.z * (s + c);                // how near this corner is to the eye
+      if (depth < least) { least = depth; pick = f; }
+    }
+    for (const f of far) for (const m of f.parts) m.visible = f === pick;
   };
 })();
 
