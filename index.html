@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<title>Whisker Island</title>
+<meta name="claude:search" content="Whisker Island is a small 3D life sim game for phones. You are a human on a tiny floating island who keeps a group of cats fed by carrying kibble and freshly caught fish to their bowls. Tap to walk, drag to turn the island, pinch to zoom. A cozy low poly diorama with sticker style controls, in the spirit of pet care and life simulation games.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Bagel+Fat+One&family=Figtree:wght@500;700;800&display=swap" rel="stylesheet">
+<style>
+/* Layout idea: full-bleed 3D diorama; all controls are cream "stickers" with an ink outline floating over the sky. */
+:root {
+  color-scheme: light;
+  --ink: #2a2140;            /* outlines and text */
+  --sticker: #fff6e4;        /* control surface */
+  --sticker-dim: #efe2c8;    /* tracks, pressed */
+  --persimmon: #f0623c;      /* the one accent: primary button, hearts */
+  --full: #3fa66a;           /* fed */
+  --peckish: #e9a21f;        /* getting hungry */
+  --starving: #d8383f;       /* needs food now */
+  --sky-top: #8fc7e8;
+  --sky-bottom: #ffd9b0;
+  --font-display: "Bagel Fat One", "Arial Rounded MT Bold", "Trebuchet MS", sans-serif;
+  --font-body: "Figtree", "Avenir Next", "Segoe UI", sans-serif;
+  --edge: 2.5px solid var(--ink);
+  --drop: 0 4px 0 var(--ink);
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body {
+  background: linear-gradient(var(--sky-top), var(--sky-bottom));
+  color: var(--ink);
+  font-family: var(--font-body);
+  font-weight: 700;
+  overflow: hidden;
+  overscroll-behavior: none;
+  -webkit-user-select: none; user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+#world { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+
+.hud { position: fixed; left: 0; right: 0; display: flex; gap: 10px; pointer-events: none; z-index: 2; }
+.hud > * { pointer-events: auto; }
+.hud-top {
+  top: 0; justify-content: space-between; align-items: flex-start;
+  padding: calc(12px + env(safe-area-inset-top)) calc(16px + env(safe-area-inset-right)) 0 calc(16px + env(safe-area-inset-left));
+}
+.hud-bottom {
+  bottom: 0; flex-direction: column; align-items: stretch;
+  padding: 0 calc(16px + env(safe-area-inset-right)) calc(14px + env(safe-area-inset-bottom)) calc(16px + env(safe-area-inset-left));
+}
+.sticker { background: var(--sticker); border: var(--edge); border-radius: 16px; box-shadow: var(--drop); }
+
+.day { padding: 8px 14px 10px; min-width: 132px; }
+.day b { font-family: var(--font-display); font-weight: 400; font-size: 22px; line-height: 1; letter-spacing: .01em; display: block; }
+.track { height: 8px; margin-top: 7px; border-radius: 8px; background: var(--sticker-dim); border: 2px solid var(--ink); overflow: hidden; }
+.track i { display: block; height: 100%; width: 100%; background: var(--peckish); transform-origin: left; transform: scaleX(0); }
+
+.top-right { display: flex; gap: 10px; }
+.hearts { display: flex; align-items: center; gap: 7px; padding: 0 14px; height: 46px; font-family: var(--font-display); font-weight: 400; font-size: 22px; font-variant-numeric: tabular-nums; }
+.hearts svg { width: 22px; height: 22px; fill: var(--persimmon); stroke: var(--ink); stroke-width: 2; }
+.icon-btn { width: 46px; height: 46px; padding: 0; display: grid; place-items: center; cursor: pointer; color: var(--ink); font: inherit; }
+.icon-btn svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+.icon-btn[aria-pressed="true"] .waves { display: none; }
+.icon-btn[aria-pressed="false"] .slash { display: none; }
+
+#toast {
+  position: fixed; z-index: 3; left: 50%; top: calc(78px + env(safe-area-inset-top));
+  transform: translate(-50%, -8px); max-width: min(86vw, 380px);
+  padding: 9px 16px; font-size: 15px; line-height: 1.3; text-align: center; text-wrap: balance;
+  opacity: 0; transition: opacity .25s, transform .25s; pointer-events: none;
+}
+#toast.show { opacity: 1; transform: translate(-50%, 0); }
+
+#hands { align-self: center; position: relative; overflow: hidden; display: flex; align-items: center; gap: 8px; padding: 8px 16px; font-size: 15px; border-radius: 999px; }
+#hands .swatch { width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--ink); background: var(--sticker-dim); }
+#hands[data-item="kibble"] .swatch { background: #a8672f; }
+#hands[data-item="fish"] .swatch { background: #ff9b8a; }
+#hands .fill { position: absolute; inset: 0; background: #bfe6ea; transform-origin: left; transform: scaleX(0); z-index: 0; }
+#hands > span { position: relative; z-index: 1; }
+
+#cats { list-style: none; margin: 0; padding: 0 0 4px; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px 8px; max-width: 520px; width: 100%; align-self: center; }
+.chip { width: 100%; min-height: 48px; padding: 6px 10px 8px; text-align: left; font: inherit; color: var(--ink); cursor: pointer; display: grid; grid-template-columns: auto 1fr auto; align-items: center; column-gap: 6px; row-gap: 5px; border-radius: 14px; }
+.chip:active, .icon-btn:active, .cta:active { transform: translateY(3px); box-shadow: 0 1px 0 var(--ink); }
+.chip .dot { width: 12px; height: 12px; border-radius: 50%; border: 2px solid var(--ink); }
+.chip .nm { font-size: 14px; font-weight: 800; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.chip .st { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.chip { position: relative; }
+.chip[data-mood="starving"]::after { content: "!"; grid-row: 1; grid-column: 3; width: 18px; height: 18px; border-radius: 50%; background: var(--starving); color: #fff; font-size: 13px; font-weight: 800; line-height: 18px; text-align: center; }
+.chip .bar { grid-column: 1 / -1; height: 8px; border-radius: 8px; background: var(--sticker-dim); border: 2px solid var(--ink); overflow: hidden; }
+.chip .bar i { display: block; height: 100%; background: var(--full); transform-origin: left; }
+.chip[data-mood="peckish"] .bar i { background: var(--peckish); }
+.chip[data-mood="starving"] .bar i { background: var(--starving); }
+.chip[data-mood="starving"] { background: #ffe1dc; }
+.chip[data-mood="gone"] { opacity: .45; }
+
+.card {
+  position: fixed; z-index: 5; left: 50%; top: 50%; transform: translate(-50%, -50%);
+  width: min(88vw, 360px); padding: 22px 22px 24px; border-radius: 24px; text-align: left;
+}
+.card[hidden] { display: none; }
+.card h1 { font-family: var(--font-display); font-weight: 400; font-size: 40px; line-height: .95; margin: 0 0 10px; text-wrap: balance; }
+.card h1 em { font-style: normal; color: var(--persimmon); }
+.card p { margin: 0 0 12px; font-size: 15.5px; line-height: 1.4; font-weight: 500; }
+.card ol { margin: 0 0 18px; padding-left: 20px; font-size: 15px; line-height: 1.45; font-weight: 500; }
+.card ol b { font-weight: 800; }
+.cta { width: 100%; height: 52px; border-radius: 16px; background: var(--persimmon); color: #fff; font-family: var(--font-display); font-weight: 400; font-size: 21px; letter-spacing: .02em; cursor: pointer; }
+:focus-visible { outline: 3px solid var(--ink); outline-offset: 3px; }
+#fail { position: fixed; inset: 0; display: grid; place-items: center; padding: 24px; text-align: center; font-size: 16px; }
+#fail[hidden] { display: none; }
+@media (min-width: 700px) {
+  #cats { grid-template-columns: repeat(6, minmax(0, 1fr)); max-width: 820px; }
+  .chip .st { position: static; width: auto; height: auto; clip-path: none; font-size: 11px; opacity: .75; }
+  .chip[data-mood="starving"]::after { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  #toast { transition: none; }
+}
+</style>
+</head>
+<body>
+<canvas id="world" aria-label="A tiny floating island with a cottage, a pond, food bowls, cats and you"></canvas>
+
+<header class="hud hud-top">
+  <div class="day sticker">
+    <b id="dayNum">Day 1</b>
+    <div class="track" role="img" aria-label="Time left today"><i id="dayBar"></i></div>
+  </div>
+  <div class="top-right">
+    <div class="hearts sticker" aria-label="Hearts earned">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21C5 15.5 2.5 12 2.5 8.4A4.9 4.9 0 0 1 12 6.5a4.9 4.9 0 0 1 9.5 1.9C21.500 12 19 15.5 12 21z"/></svg>
+      <span id="hearts">0</span>
+    </div>
+    <button id="sound" class="icon-btn sticker" type="button" aria-pressed="false" aria-label="Mute sound">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.500v5h3.500l4.500 4v-13l-4.500 4z" fill="currentColor"/><path class="waves" d="M15.500 9a4 4 0 0 1 0 6M18 6.500a7.500 7.500 0 0 1 0 11"/><path class="slash" d="M16 9.500l5 5M21 9.500l-5 5"/></svg>
+    </button>
+  </div>
+</header>
+
+<div id="toast" class="sticker" role="status" aria-live="polite"></div>
+
+<footer class="hud hud-bottom">
+  <div id="hands" class="sticker" data-item="none"><i class="fill"></i><span class="swatch"></span><span id="handsText">Hands empty</span></div>
+  <ul id="cats" aria-label="Your cats and how hungry they are"></ul>
+</footer>
+
+<section id="intro" class="card sticker" aria-labelledby="introTitle">
+  <h1 id="introTitle">Whisker <em>Island</em></h1>
+  <p>You live on a very small island with some very hungry cats. Keep them fed or they will go next door for dinner.</p>
+  <ol>
+    <li>Tap the <b>kibble crate</b>, then tap a <b>bowl</b>.</li>
+    <li>Tap the <b>pond</b> to catch a fish. Fish fills a cat right up.</li>
+    <li>Tap a <b>cat</b> to pet it, or to feed it by hand.</li>
+    <li>Drag to turn the island. Pinch to zoom.</li>
+  </ol>
+  <button id="play" class="cta sticker" type="button">Start feeding</button>
+</section>
+
+<section id="over" class="card sticker" aria-labelledby="overTitle" hidden>
+  <h1 id="overTitle">Empty <em>bowls</em></h1>
+  <p id="overText"></p>
+  <button id="again" class="cta sticker" type="button">Try again</button>
+</section>
+
+<div id="fail" hidden>This game needs WebGL, and this browser could not start it. Try opening the page in another browser.</div>
+
+<script type="module" src="game.js"></script>
+</body>
+</html>
