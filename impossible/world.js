@@ -11,9 +11,9 @@ const calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 const PIECES = [
   { name: 'The triangle that is not', sky: [0x1b1f5e, 0x3a2a7a], top: 0xffd9a0, left: 0xff7a59, right: 0xb23a6b, accent: 0x7df9ff, ink: 0xffffff, note: 0 },
   { name: 'Stairs without an end',    sky: [0xf2b441, 0xf28f3b], top: 0xfff4d6, left: 0x1f8a8a, right: 0x14425c, accent: 0xff4d6d, ink: 0x14213d, note: 2 },
-  { name: 'The breathing city',       sky: [0x0c0c14, 0x1d1033], top: 0xf6f6ff, left: 0xff3cac, right: 0x2b86c5, accent: 0xffe66d, ink: 0xffffff, note: 4 },
-  { name: 'Clockwork gates',          sky: [0xbfe8d9, 0x8fd0c5], top: 0xfffaf0, left: 0xef5d60, right: 0x2d3a6b, accent: 0xffb703, ink: 0x1b2a41, note: 7 },
-  { name: 'A tower that turns',       sky: [0xf6c1d0, 0xc9a7eb], top: 0xffffff, left: 0x7b6cf6, right: 0x3d2c8d, accent: 0xff8552, ink: 0x2a1b4a, note: 9 },
+  { name: 'Water that climbs',       sky: [0x0c0c14, 0x1d1033], top: 0xf6f6ff, left: 0xff3cac, right: 0x2b86c5, accent: 0xffe66d, ink: 0xffffff, note: 4 },
+  { name: 'A cube with a wrong edge',          sky: [0xbfe8d9, 0x8fd0c5], top: 0xfffaf0, left: 0xef5d60, right: 0x2d3a6b, accent: 0xffb703, ink: 0x1b2a41, note: 7 },
+  { name: 'Three kinds of down',       sky: [0xf6c1d0, 0xc9a7eb], top: 0xffffff, left: 0x7b6cf6, right: 0x3d2c8d, accent: 0xff8552, ink: 0x2a1b4a, note: 9 },
 ];
 const ROMAN = ['I', 'II', 'III', 'IV', 'V'];
 const SPACING = 36;                                        // distance between pieces
@@ -86,46 +86,71 @@ const pieces = PIECES.map((p, i) => {
 });
 let pulse = 0;       // a tap sends this to 1; it fades and everything swells with it
 
-// I. A triangle of three straight bars. From this one angle the far end lands exactly on the near end.
+// Every piece below uses the same trick Escher and Penrose used: seen from exactly this angle, moving one unit
+// along x, y and z together lands on the same spot of the screen. So a path that ends at start + (k, k, k)
+// looks closed, although in space it never meets.
+const Q120 = new THREE.Quaternion().setFromAxisAngle(VIEW, TAU / 3);     // turns x into y, y into z, z into x
+
+// A cube with only some of its camera-facing sides, for the places where the illusion has to be stitched.
+function faces(list) {
+  const quads = {
+    x: [.5, -.5, -.5, .5, .5, -.5, .5, .5, .5, .5, -.5, .5],
+    y: [-.5, .5, -.5, -.5, .5, .5, .5, .5, .5, .5, .5, -.5],
+    z: [-.5, -.5, .5, .5, -.5, .5, .5, .5, .5, -.5, .5, .5],
+  }, normals = { x: [1, 0, 0], y: [0, 1, 0], z: [0, 0, 1] }, pos = [], nor = [];
+  for (const f of list) {
+    const q = quads[f];
+    for (const i of [0, 1, 2, 0, 2, 3]) { pos.push(q[i * 3], q[i * 3 + 1], q[i * 3 + 2]); nor.push(...normals[f]); }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(pos), 3));
+  g.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(nor), 3));
+  return g;
+}
+const stitch = new THREE.ShaderMaterial({ uniforms: tones, vertexShader, fragmentShader, depthTest: false, side: THREE.DoubleSide });
+const brightOnTop = new THREE.ShaderMaterial({ uniforms: glow, vertexShader, fragmentShader, depthTest: false });
+function fill(mesh, cells) {
+  cells.forEach(([x, y, z], i) => { o3.position.set(x, y, z); o3.scale.set(1, 1, 1); o3.rotation.set(0, 0, 0); o3.updateMatrix(); mesh.setMatrixAt(i, o3.matrix); });
+  mesh.instanceMatrix.needsUpdate = true;
+}
+
+// I. The Penrose triangle: three straight bars at right angles. The third ends five units nearer the eye than
+// the first begins, and the corner is stitched so each bar seems to pass behind the next.
 (function triangle() {
-  const P = pieces[0], L = 7, g = new THREE.Group();
-  g.scale.setScalar(1.3);
-  g.position.set(-L * 0.62 * 1.3, -L * 0.42 * 1.3, -L * 0.1 * 1.3);
+  const P = pieces[0], L = 5, g = new THREE.Group();
+  g.scale.setScalar(1.55);
+  g.position.set(-L * 0.67 * 1.55, -L * 0.33 * 1.55, 0);
   P.group.add(g);
   const cells = [];
   for (let i = 0; i <= L; i++) cells.push([i, 0, 0]);
   for (let i = 1; i <= L; i++) cells.push([L, i, 0]);
-  for (let i = 1; i <= L; i++) cells.push([L, L, i]);
+  for (let i = 1; i < L; i++) cells.push([L, L, i]);
   const bars = new THREE.InstancedMesh(cube, solid, cells.length);
+  fill(bars, cells);
   g.add(bars);
-  const riders = [0, 1, 2, 3].map(() => sphere(g, 0.3));
-  const moons = [0, 1, 2, 3, 4, 5].map(() => box(P.group, 0.5, 0.5, 0.5, 0, 0, 0, bright));
+  const corner = new THREE.Mesh(faces(['y', 'z']), solid);        // the closing corner, without the side that would cap bar one
+  corner.position.set(L, L, L);
+  g.add(corner);
+  for (const i of [1, 2]) {                                       // the start of bar one, redrawn over the end of bar three
+    const m = new THREE.Mesh(faces(['y', 'z']), stitch);
+    m.position.set(i, 0, 0); m.renderOrder = 2;
+    g.add(m);
+  }
+  const riders = [0, 1, 2].map(() => { const r = sphere(g, 0.26, brightOnTop); r.renderOrder = 3; return r; });
   P.update = (t) => {
-    cells.forEach(([x, y, z], i) => {
-      const s = 1 + pulse * 0.18 * Math.sin(i * 0.9 - t * 6);
-      o3.position.set(x, y, z); o3.scale.setScalar(s); o3.rotation.set(0, 0, 0); o3.updateMatrix();
-      bars.setMatrixAt(i, o3.matrix);
-    });
-    bars.instanceMatrix.needsUpdate = true;
     riders.forEach((r, i) => {
-      const s = ((t * 1.6 + (i * 3 * L) / riders.length) % (3 * L) + 3 * L) % (3 * L);
-      const x = Math.min(s, L), y = clamp(s - L, 0, L), z = clamp(s - 2 * L, 0, L);
-      r.position.set(x, y, z).addScaledVector(VIEW, 0.95);   // nudged toward the eye, so the jump home is invisible
+      const s = ((t * 1.3 + (i * 3 * L) / riders.length) % (3 * L) + 3 * L) % (3 * L);
+      r.position.set(Math.min(s, L), clamp(s - L, 0, L), clamp(s - 2 * L, 0, L)).addScaledVector(VIEW, 0.9);
+      r.scale.setScalar(0.52 * (1 + pulse * 0.5));
     });
-    moons.forEach((m, i) => {
-      const a = t * 0.35 + (i / moons.length) * TAU;
-      m.position.set(Math.cos(a) * 7.5, Math.sin(a * 2 + i) * 1.2 - 1, Math.sin(a) * 7.5);
-      m.rotation.set(t * 0.6 + i, t * 0.4, 0);
-    });
-    P.group.position.y += 0;   // (bobbing is applied to every piece below)
   };
 })();
 
-// II. Sixteen steps that climb all the way round and arrive where they began.
+// II. The endless staircase: sixteen steps that climb all the way round and arrive where they began.
 (function stairs() {
   const P = pieces[1], g = new THREE.Group();
-  g.scale.setScalar(1.7);
-  g.position.set(-3.3, -3.6, -3.3);
+  g.scale.setScalar(1.6);
+  g.position.set(-4.9, -2.6, -1.7);
   P.group.add(g);
   const flights = [[1, 0, 6], [0, 1, 6], [-1, 0, 2], [0, -1, 2]], steps = [];
   let x = 0, z = 0;
@@ -135,99 +160,126 @@ let pulse = 0;       // a tap sends this to 1; it fades and everything swells wi
   const mesh = new THREE.InstancedMesh(cube, solid, N);
   g.add(mesh);
   const hoppers = [0, 1, 2, 3, 4].map(() => box(g, 0.42, 0.42, 0.42, 0, 0, 0, bright));
-  const halo = [0, 1, 2].map((i) => { const r = new THREE.Mesh(new THREE.TorusGeometry(7 + i * 0.9, 0.07, 6, 60), solid); r.rotation.x = Math.PI / 2; P.group.add(r); return r; });
   P.update = (t) => {
     for (let i = 0; i < N; i++) {
       const [sx, sy, sz] = steps[i];
-      o3.position.set(sx, sy - 0.5 + pulse * 0.25 * Math.sin(i * 0.8 - t * 7), sz); o3.scale.set(1, 1, 1); o3.rotation.set(0, 0, 0); o3.updateMatrix();
+      o3.position.set(sx, sy - 0.9, sz); o3.scale.set(1, 1.8, 1); o3.rotation.set(0, 0, 0); o3.updateMatrix();
       mesh.setMatrixAt(i, o3.matrix);
     }
     mesh.instanceMatrix.needsUpdate = true;
     hoppers.forEach((h, i) => {
       const s = ((t * 1.5 + (i * N) / hoppers.length) % N + N) % N, k = Math.floor(s), f = ease(s - k);
       const a = steps[k], b = steps[k + 1], hop = Math.sin(f * Math.PI);
-      h.position.set(a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f + 0.21 + hop * 0.55, a[2] + (b[2] - a[2]) * f);
+      h.position.set(a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f + 0.21 + hop * (0.55 + pulse * 0.8), a[2] + (b[2] - a[2]) * f);
       h.rotation.set(0, f * Math.PI / 2, 0);
       h.scale.set(0.42 - hop * 0.06, 0.42 + hop * 0.12, 0.42 - hop * 0.06);
     });
-    halo.forEach((r, i) => { r.rotation.z = t * (0.2 + i * 0.07) * (i % 2 ? -1 : 1); r.position.y = Math.sin(t * 0.6 + i * 2) * 2.5; r.rotation.x = Math.PI / 2 + Math.sin(t * 0.3 + i) * 0.25; });
   };
 })();
 
-// III. A block of towers that rise and fall like breath.
-(function city() {
-  const P = pieces[2], n = 9, gap = 1.12;
-  const mesh = new THREE.InstancedMesh(cube, solid, n * n);
-  P.group.add(mesh);
-  const sparks = new THREE.InstancedMesh(cube, bright, 14);
-  P.group.add(sparks);
+// III. The waterfall: a level channel runs away from you, and still ends up above its own beginning.
+(function waterfall() {
+  const P = pieces[2], g = new THREE.Group(), H = 6;
+  g.scale.setScalar(1.5);
+  g.position.set(3.0, -4.6, 0.2);
+  P.group.add(g);
+  const corners = [[0, 0], [-4, 0], [-4, -2], [-6, -2], [-6, -6]], cells = [], path = [];
+  for (let c = 0; c < corners.length - 1; c++) {
+    const [ax, az] = corners[c], [bx, bz] = corners[c + 1], n = Math.abs(bx - ax) + Math.abs(bz - az);
+    for (let i = 0; i < n; i++) { const x = ax + Math.sign(bx - ax) * i, z = az + Math.sign(bz - az) * i; cells.push([x, z]); path.push([x, z]); }
+  }
+  cells.push([-6, -6]); path.push([-6, -6]);
+  const bed = new THREE.InstancedMesh(cube, solid, cells.length), water = new THREE.InstancedMesh(cube, bright, cells.length);
+  cells.forEach(([x, z], i) => {
+    o3.rotation.set(0, 0, 0);
+    o3.position.set(x, -0.2, z); o3.scale.set(1, 0.4, 1); o3.updateMatrix(); bed.setMatrixAt(i, o3.matrix);
+    o3.position.set(x, 0.03, z); o3.scale.set(0.56, 0.08, 0.56); o3.updateMatrix(); water.setMatrixAt(i, o3.matrix);
+  });
+  g.add(bed, water);
+  // Two posts stand on the near end and, on screen, hold up the far end.
+  box(g, 0.26, H - 0.4, 0.26, 0.5, (H - 0.4) / 2, -0.5);
+  box(g, 0.26, H - 0.4, 0.26, -0.5, (H - 0.4) / 2, 0.5);
+  for (const [x, z] of [[-4, 0], [-6, -2], [0, 0]]) box(g, 0.5, 3, 0.5, x, -1.9, z);   // legs: the channel really is level
+  const fall = box(g, 0.34, H, 0.1, 0, H / 2, 0, bright);
+  const wheel = new THREE.Group();
+  box(wheel, 1.5, 0.16, 0.3, 0, 0, 0, bright); box(wheel, 0.16, 1.5, 0.3, 0, 0, 0, bright);
+  wheel.position.set(0, 0.75, 0.75);
+  g.add(wheel);
+  const drops = new THREE.InstancedMesh(cube, bright, 16), run = path.length - 1, total = run + 5;
+  g.add(drops);
   P.update = (t) => {
-    let s = 0;
-    for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) {
-      const x = (i - (n - 1) / 2) * gap, z = (j - (n - 1) / 2) * gap, d = Math.hypot(x, z);
-      const h = 2.6 + Math.sin(d * 1.1 - t * 1.4) * 1.5 + Math.sin(x * 0.9 + t * 0.7) * 0.7 + pulse * 2.2 * Math.sin(d * 1.6 - t * 9);
-      o3.position.set(x, h / 2 - 3.2, z); o3.scale.set(0.92, Math.max(0.2, h), 0.92); o3.rotation.set(0, 0, 0); o3.updateMatrix();
-      mesh.setMatrixAt(i * n + j, o3.matrix);
-      if ((i * 7 + j * 3) % 6 === 0 && s < 14) {
-        o3.position.set(x, h - 3.2 + 0.9 + Math.sin(t * 2 + i + j) * 0.25, z); o3.scale.setScalar(0.3); o3.rotation.set(t + i, t * 0.7 + j, 0); o3.updateMatrix();
-        sparks.setMatrixAt(s++, o3.matrix);
+    for (let i = 0; i < 16; i++) {
+      const s = ((t * 2.2 + (i * total) / 16) % total + total) % total;
+      if (s < run) {
+        const k = Math.floor(s), f = s - k, a = path[k], b = path[k + 1];
+        o3.position.set(a[0] + (b[0] - a[0]) * f, 0.2 + Math.sin(t * 5 + i) * 0.04, a[1] + (b[1] - a[1]) * f);
+      } else {
+        const f = (s - run) / 5;
+        o3.position.set(0, H + 0.2 - f * f * H, 0.12);            // same spot on screen as the far end; now it falls
       }
+      o3.scale.setScalar(0.24 + pulse * 0.2); o3.rotation.set(t + i, t * 0.7, 0); o3.updateMatrix();
+      drops.setMatrixAt(i, o3.matrix);
     }
-    mesh.instanceMatrix.needsUpdate = true; sparks.instanceMatrix.needsUpdate = true;
+    drops.instanceMatrix.needsUpdate = true;
+    fall.scale.x = 0.34 + Math.sin(t * 9) * 0.04 + pulse * 0.3;
+    wheel.rotation.z = -t * 2.4;
   };
 })();
 
-// IV. Square gates, one inside the next, each turning a quarter at a time.
-(function gates() {
-  const P = pieces[3], rings = [];
-  for (let i = 0; i < 6; i++) {
-    const g = new THREE.Group(), s = 1.4 + i * 1.05, th = 0.34;
-    box(g, s * 2 + th, th, th, 0, s, 0); box(g, s * 2 + th, th, th, 0, -s, 0);
-    box(g, th, s * 2 - th, th, s, 0, 0); box(g, th, s * 2 - th, th, -s, 0, 0);
-    P.group.add(g);
-    rings.push(g);
+// IV. The impossible cube: an honest frame, turning slowly, except that two of its far edges insist on being in front.
+(function wrongCube() {
+  const P = pieces[3], g = new THREE.Group(), S = 3.3, th = 0.6;
+  P.group.add(g);
+  for (const a of [-S, S]) for (const b of [-S, S]) {
+    box(g, th, S * 2 + th, th, a, 0, b);
+    box(g, S * 2 - th, th, th, 0, a, b);
+    box(g, th, th, S * 2 - th, a, b, 0);
+  }
+  for (const k of [-1, 1]) {                                     // two opposite uprights, always drawn last
+    const m = box(g, th, S * 2 - th * 2.6, th, k * S, 0, k * S, stitch);
+    m.material = new THREE.ShaderMaterial({ uniforms: tones, vertexShader, fragmentShader, depthTest: false });
+    m.renderOrder = 2;
   }
   const heart = new THREE.Mesh(new THREE.OctahedronGeometry(0.9), bright);
-  P.group.add(heart);
-  const moons = [0, 1, 2].map(() => sphere(P.group, 0.28));
+  g.add(heart);
+  const moons = [0, 1, 2].map(() => sphere(g, 0.2));
   P.update = (t) => {
-    rings.forEach((g, i) => {
-      const u = t * 0.45 - i * 0.22, q = Math.floor(u), turn = (q + ease(clamp((u - q) * 1.6, 0, 1))) * (Math.PI / 2);
-      g.rotation.set(i % 3 === 0 ? turn : 0, i % 3 === 1 ? turn : Math.PI / 4, i % 3 === 2 ? turn : 0);
-      g.scale.setScalar(1 + pulse * 0.12 * Math.sin(i - t * 8));
-    });
+    g.rotation.y = t * 0.22;
+    g.scale.setScalar(1 + pulse * 0.06);
     heart.rotation.set(t * 0.7, t, 0);
     heart.scale.setScalar(1 + Math.sin(t * 2) * 0.12 + pulse * 0.5);
-    moons.forEach((m, i) => { const a = t * 0.8 + (i * TAU) / 3; m.position.set(Math.cos(a) * 3.2, Math.sin(a * 1.5) * 3, Math.sin(a) * 3.2); });
+    moons.forEach((m, i) => { const a = t * 0.9 + (i * TAU) / 3; m.position.set(Math.cos(a) * 1.9, Math.sin(a * 1.5) * 1.6, Math.sin(a) * 1.9); });
   };
 })();
 
-// V. A tower of slabs; a slow twist travels up through it.
-(function tower() {
-  const P = pieces[4], n = 22;
-  const mesh = new THREE.InstancedMesh(cube, solid, n);
-  P.group.add(mesh);
-  const cap = new THREE.Mesh(new THREE.ConeGeometry(1.5, 1.8, 4), bright);
-  P.group.add(cap);
-  const birds = new THREE.InstancedMesh(cube, bright, 10);
-  P.group.add(birds);
+// V. Three staircases, each with its own idea of down, climbing into one another in a ring.
+(function relativity() {
+  const P = pieces[4], g = new THREE.Group(), n = 6, flights = [];
+  g.scale.setScalar(1.5);
+  P.group.add(g);
+  const start = new THREE.Vector3(-4, -6, -2), q = new THREE.Quaternion(), run = new THREE.Vector3(n, n, 0);
+  for (let k = 0; k < 3; k++) {
+    const f = new THREE.Group();
+    f.position.copy(start); f.quaternion.copy(q);
+    const cells = [];
+    for (let i = 0; i < n; i++) { cells.push([i, i, 0]); cells.push([i + 1, i, 0]); }
+    const m = new THREE.InstancedMesh(cube, solid, cells.length);
+    fill(m, cells);
+    f.add(m);
+    const walkers = [0, 1].map(() => box(f, 0.5, 0.5, 0.5, 0, 0, 0, bright));
+    g.add(f);
+    flights.push({ walkers, k });
+    start.add(run.clone().applyQuaternion(q));                    // the next flight starts where this one ends
+    q.premultiply(Q120);                                          // and takes the next axis as its "up"
+  }
   P.update = (t) => {
-    for (let i = 0; i < n; i++) {
-      const w = 3.4 - i * 0.07 + Math.sin(t * 1.1 - i * 0.5) * 0.35 + pulse * 0.6 * Math.sin(i - t * 8);
-      o3.position.set(0, i * 0.56 - 6.4, 0); o3.scale.set(w, 0.5, w);
-      o3.rotation.set(0, Math.sin(t * 0.7 - i * 0.28) * 1.4, 0); o3.updateMatrix();
-      mesh.setMatrixAt(i, o3.matrix);
-    }
-    mesh.instanceMatrix.needsUpdate = true;
-    cap.position.set(0, n * 0.56 - 5.2 + Math.sin(t * 1.3) * 0.4, 0);
-    cap.rotation.y = t * 0.9;
-    for (let i = 0; i < 10; i++) {
-      const a = t * 0.5 + i * 0.63, r = 5 + Math.sin(i * 2.1) * 1.3;
-      o3.position.set(Math.cos(a) * r, ((i * 1.37 + t * 0.8) % 14) - 7, Math.sin(a) * r);
-      o3.scale.set(0.5, 0.08, 0.25); o3.rotation.set(0, -a, Math.sin(t * 6 + i) * 0.6); o3.updateMatrix();
-      birds.setMatrixAt(i, o3.matrix);
-    }
-    birds.instanceMatrix.needsUpdate = true;
+    P.group.quaternion.setFromAxisAngle(VIEW, Math.sin(t * 0.15) * 0.5);   // turning about the line of sight keeps the trick intact
+    for (const { walkers, k } of flights) walkers.forEach((w, i) => {
+      const span = n - 1, u = (t * 1.2 + k * 1.3 + i * span) % (span * 2), s = u < span ? u : span * 2 - u;
+      const j = Math.min(Math.floor(s), span - 1), f = ease(s - j), hop = Math.sin(f * Math.PI);
+      w.position.set(j + f, j + f + 0.75 + hop * (0.5 + pulse * 0.7), 0);
+      w.rotation.set(0, f * Math.PI / 2, 0);
+    });
   };
 })();
 
