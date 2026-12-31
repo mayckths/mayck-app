@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<title>Slow Impossible</title>
+<meta name="claude:search" content="Slow Impossible is a wordless 3D experience, not a game: five floating isometric sculptures built on impossible geometry, such as an endless staircase and a triangle that cannot exist, all in constant slow motion. You swipe to drift between them, drag sideways to peek behind each illusion, and tap to send a pulse through the forms. Bold shifting colour palettes with optional ambient sound. A trippy, meditative optical illusion toy in the spirit of Escher and impossible architecture.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=DM+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+/* Layout idea: the sculpture owns the whole screen; words whisper from the corners in the palette's own ink. */
+:root {
+  color-scheme: dark;
+  --bg-top: #1b1f5e;      /* sky, set per scene by script */
+  --bg-bottom: #3a2a7a;
+  --ink: #ffffff;         /* text over the sky, set per scene */
+  --accent: #7df9ff;      /* travellers and the active dot */
+  --veil: rgba(0, 0, 0, .16);
+  --font-display: "Instrument Serif", "Iowan Old Style", Georgia, serif;
+  --font-label: "DM Mono", ui-monospace, "SF Mono", Menlo, monospace;
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body {
+  background: linear-gradient(var(--bg-top), var(--bg-bottom));
+  color: var(--ink); font-family: var(--font-label); overflow: hidden; overscroll-behavior: none;
+  -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent;
+}
+#stage { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; cursor: grab; }
+.corner { position: fixed; z-index: 2; pointer-events: none; }
+.corner > * { pointer-events: auto; }
+.top { top: calc(16px + env(safe-area-inset-top)); left: calc(20px + env(safe-area-inset-left)); right: calc(20px + env(safe-area-inset-right)); display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+.mark { font-size: 11px; letter-spacing: .22em; text-transform: uppercase; line-height: 1.5; margin: 0; font-weight: 500; }
+.sound { font: inherit; font-size: 11px; letter-spacing: .18em; text-transform: uppercase; color: var(--ink); background: var(--veil); border: 1px solid currentColor; border-radius: 999px; padding: 0 14px; min-height: 44px; cursor: pointer; }
+.bottom { bottom: calc(22px + env(safe-area-inset-bottom)); left: calc(20px + env(safe-area-inset-left)); right: calc(72px + env(safe-area-inset-right)); }
+.count { font-size: 11px; letter-spacing: .22em; margin: 0 0 4px; font-variant-numeric: tabular-nums; }
+h1 { font-family: var(--font-display); font-style: italic; font-weight: 400; font-size: clamp(34px, 9.5vw, 58px); line-height: .98; margin: 0 0 8px; text-wrap: balance; max-width: 12ch; }
+.hint { font-size: 11px; line-height: 1.55; letter-spacing: .06em; margin: 0; max-width: 34ch; opacity: .85; }
+nav { position: fixed; z-index: 2; right: calc(10px + env(safe-area-inset-right)); top: 50%; transform: translateY(-50%); display: flex; flex-direction: column; }
+nav button { width: 44px; height: 34px; background: none; border: 0; padding: 0; cursor: pointer; display: grid; place-items: center; color: var(--ink); }
+nav button i { width: 8px; height: 8px; border-radius: 50%; border: 1.5px solid currentColor; display: block; transition: transform .3s, background .3s; }
+nav button[aria-current="true"] i { background: var(--accent); border-color: var(--accent); transform: scale(1.5); }
+:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+#fail { position: fixed; inset: 0; display: grid; place-items: center; padding: 24px; text-align: center; }
+#fail[hidden] { display: none; }
+@media (prefers-reduced-motion: reduce) { nav button i { transition: none; } }
+</style>
+</head>
+<body>
+<canvas id="stage" aria-label="Floating isometric sculptures in slow motion"></canvas>
+<div class="corner top">
+  <p class="mark">Slow<br>Impossible</p>
+  <button id="sound" class="sound" type="button" aria-pressed="false">Sound off</button>
+</div>
+<div class="corner bottom">
+  <p class="count" id="count">I / V</p>
+  <h1 id="title">The triangle that is not</h1>
+  <p class="hint" id="hint">Swipe up to drift on. Drag sideways to look behind the trick. Tap to ring it.</p>
+</div>
+<nav id="dots" aria-label="Sculptures"></nav>
+<div id="fail" hidden>This piece needs WebGL, and this browser could not start it. Try another browser.</div>
+<script type="module" src="world.js"></script>
+</body>
+</html>
