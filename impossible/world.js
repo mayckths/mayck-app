@@ -243,8 +243,8 @@ function fill(mesh, cells) {
 // V. One staircase, two kinds of down. Each flight is climbed by two walkers: one stands on the treads, the other
 // on the risers, and both are upright as far as they are concerned. Three flights give three gravities.
 (function relativity() {
-  const P = pieces[4], g = new THREE.Group(), n = 6, arms = [];
-  g.scale.setScalar(1.12);
+  const P = pieces[4], g = new THREE.Group(), n = 7, FIRST = 2, arms = [];   // walkers stay off the first steps, where the three flights overlap
+  g.scale.setScalar(1.0);
   P.group.add(g);
   const q = new THREE.Quaternion();
   function walker(parent, sideways) {
@@ -266,20 +266,21 @@ function fill(mesh, cells) {
     fill(m, cells);
     arm.add(m);
     g.add(arm);
-    arms.push({ k, onTreads: [walker(arm, false), walker(arm, false)], onRisers: [walker(arm, true), walker(arm, true)] });
+    arms.push({ k, onTreads: [walker(arm, false)], onRisers: [walker(arm, true)] });   // one per lane, so they never meet
     q.premultiply(Q120);
   }
   const walk = (w, t, lane, up) => {
-    const span = n - 1, u = ((t % (span * 2)) + span * 2) % (span * 2), s = u < span ? u : span * 2 - u;
-    const j = Math.min(Math.floor(s), span - 1), f = ease(s - j), hop = Math.sin(f * Math.PI) * (0.35 + pulse * 0.6);
-    if (up === 'y') w.position.set(j + f, -(j + f) + 0.5 + hop, lane);
-    else w.position.set(j + f + 0.5 + hop, -(j + f), lane);
+    const span = n - 1 - FIRST, u = ((t % (span * 2)) + span * 2) % (span * 2), s = u < span ? u : span * 2 - u;
+    const j = Math.min(Math.floor(s), span - 1), f = ease(s - j), at = FIRST + j + f;
+    const hop = Math.sin(f * Math.PI) * (0.95 + pulse * 0.5);     // high enough to clear the corner of the step
+    if (up === 'y') w.position.set(at, -at + 0.5 + hop, lane);
+    else w.position.set(at + 0.5 + hop, -at, lane);
   };
   P.update = (t) => {
     P.group.quaternion.setFromAxisAngle(VIEW, t * 0.07);          // turning about the line of sight: no "up" is the real one
     for (const { k, onTreads, onRisers } of arms) {
-      onTreads.forEach((w, i) => walk(w, t * 1.1 + k * 1.7 + i * 5, i ? 1 : 0, 'y'));
-      onRisers.forEach((w, i) => walk(w, t * 0.9 + k * 2.3 + i * 5 + 2.5, i ? 0 : 1, 'x'));
+      onTreads.forEach((w) => walk(w, t * 1.1 + k * 1.7, 0, 'y'));
+      onRisers.forEach((w) => walk(w, t * 0.9 + k * 2.3 + 2.5, 1, 'x'));
     }
   };
 })();
