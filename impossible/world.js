@@ -120,7 +120,14 @@ function fill(mesh, cells) {
   const P = pieces[0], L = 5, g = new THREE.Group();
   g.scale.setScalar(1.55);
   g.position.set(-L * 0.67 * 1.55, -L * 0.33 * 1.55, 0);
-  P.group.add(g);
+  // The whole figure turns like a wheel facing you, about the line of sight. Depth along that line is the one
+  // thing the trick hides, so the triangle stays impossible through the full turn. Tones are fixed to the faces.
+  const spin = new THREE.Group(), AXIS = VIEW.clone().normalize();
+  const fixed = vertexShader.replace('normalize(mat3(m) * normal)', 'normal');
+  const solid = new THREE.ShaderMaterial({ uniforms: tones, vertexShader: fixed, fragmentShader });
+  const stitch = new THREE.ShaderMaterial({ uniforms: tones, vertexShader: fixed, fragmentShader, depthTest: false, side: THREE.DoubleSide });
+  spin.add(g);
+  P.group.add(spin);
   const cells = [];
   for (let i = 0; i <= L; i++) cells.push([i, 0, 0]);
   for (let i = 1; i <= L; i++) cells.push([L, i, 0]);
@@ -138,6 +145,7 @@ function fill(mesh, cells) {
   }
   const riders = [0, 1, 2].map(() => { const r = sphere(g, 0.26, brightOnTop); r.renderOrder = 3; return r; });
   P.update = (t) => {
+    spin.quaternion.setFromAxisAngle(AXIS, -t * 0.3 + nav.spin);
     riders.forEach((r, i) => {
       const s = ((t * 1.3 + (i * 3 * L) / riders.length) % (3 * L) + 3 * L) % (3 * L);
       r.position.set(Math.min(s, L), clamp(s - L, 0, L), clamp(s - 2 * L, 0, L)).addScaledVector(VIEW, 0.9);
@@ -296,7 +304,7 @@ dust.frustumCulled = false;
 scene.add(dust);
 
 // ---------- Where you are ----------
-const nav = { pos: 0, target: 0, drag: 0, peek: 0, peekTarget: 0, idle: 0 };
+const nav = { pos: 0, target: 0, drag: 0, peek: 0, peekTarget: 0, idle: 0, spin: 0 };
 const focus = new THREE.Vector3(), side = new THREE.Vector3(), cA = new THREE.Color(), cB = new THREE.Color();
 const css = document.documentElement.style;
 let shown = -1;
@@ -346,7 +354,11 @@ canvas.addEventListener('pointermove', (e) => {
   if (!ptr || e.pointerId !== ptr.id) return;
   const dx = e.clientX - ptr.x, dy = e.clientY - ptr.y;
   if (!ptr.mode && Math.hypot(dx, dy) > 10) ptr.mode = Math.abs(dx) > Math.abs(dy) ? 'peek' : 'travel';
-  if (ptr.mode === 'peek') nav.peekTarget = clamp(dx / window.innerWidth, -1, 1) * 1.1;
+  if (ptr.mode === 'peek') {
+    // The triangle is never looked round, which would break it: a sideways drag spins it instead.
+    if (Math.round(nav.pos) === 0) { if (ptr.spin0 === undefined) ptr.spin0 = nav.spin; nav.spin = ptr.spin0 - (dx / window.innerWidth) * 4; }
+    else nav.peekTarget = clamp(dx / window.innerWidth, -1, 1) * 1.1;
+  }
   if (ptr.mode === 'travel') nav.drag = clamp(-dy / (window.innerHeight * 0.55), -1, 1);
 });
 function release(e) {
