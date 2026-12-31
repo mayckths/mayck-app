@@ -121,26 +121,49 @@ function fill(mesh, cells) {
   g.scale.setScalar(1.55);
   g.position.set(-L * 0.67 * 1.55, -L * 0.33 * 1.55, 0);
   P.group.add(g);
-  const cells = [];
+  const cells = [], armCells = [];
   for (let i = 0; i <= L; i++) cells.push([i, 0, 0]);
   for (let i = 1; i <= L; i++) cells.push([L, i, 0]);
-  for (let i = 1; i < L; i++) cells.push([L, L, i]);
+  for (let i = 1; i < L; i++) armCells.push([0, 0, i]);
   const bars = new THREE.InstancedMesh(cube, solid, cells.length);
   fill(bars, cells);
   g.add(bars);
+  // The third bar is a real arm on a hinge. The eye never moves; the arm swings a quarter turn about the upright
+  // bar, and the triangle only exists while the arm rests where its end lines up with the start of bar one.
+  const arm = new THREE.Group();
+  arm.position.set(L, L, 0);
+  g.add(arm);
+  const armBars = new THREE.InstancedMesh(cube, solid, armCells.length);
+  fill(armBars, armCells);
+  arm.add(armBars);
   const corner = new THREE.Mesh(faces(['y', 'z']), solid);        // the closing corner, without the side that would cap bar one
-  corner.position.set(L, L, L);
-  g.add(corner);
-  for (const i of [1, 2]) {                                       // the start of bar one, redrawn over the end of bar three
+  corner.position.set(0, 0, L);
+  arm.add(corner);
+  const plainEnd = box(arm, 1, 1, 1, 0, 0, L);                    // the same end as an ordinary cube, while the arm is away
+  const patches = [1, 2].map((i) => {                             // the start of bar one, redrawn over the end of bar three
     const m = new THREE.Mesh(faces(['y', 'z']), stitch);
     m.position.set(i, 0, 0); m.renderOrder = 2;
     g.add(m);
-  }
-  const riders = [0, 1, 2].map(() => { const r = sphere(g, 0.26, brightOnTop); r.renderOrder = 3; return r; });
+    return m;
+  });
+  const riders = [0, 1, 2].map(() => sphere(g, 0.26, brightOnTop));
+  const CYCLE = 17;
+  let last = 0, flow = 0, auto = 0;
   P.update = (t) => {
+    const dt = clamp(t - last, 0, 0.1); last = t;
+    const u = t % CYCLE;                                          // closed for ten seconds, then away and back
+    auto = u < 10 ? 0 : u < 11.8 ? ease((u - 10) / 1.8) : u < 15 ? 1 : 1 - ease((u - 15) / 2);
+    const open = Math.max(auto, nav.arm), closed = open < 0.001;
+    arm.rotation.y = open * Math.PI / 2;
+    corner.visible = closed; plainEnd.visible = !closed;
+    for (const m of patches) m.visible = closed;
+    flow += dt * 1.3 * (closed ? 1 : Math.max(0, 1 - open * 6));  // the lights only run while the loop exists
     riders.forEach((r, i) => {
-      const s = ((t * 1.3 + (i * 3 * L) / riders.length) % (3 * L) + 3 * L) % (3 * L);
-      r.position.set(Math.min(s, L), clamp(s - L, 0, L), clamp(s - 2 * L, 0, L)).addScaledVector(VIEW, 0.9);
+      const s = ((flow + (i * 3 * L) / riders.length) % (3 * L) + 3 * L) % (3 * L);
+      if (s <= 2 * L) r.position.set(Math.min(s, L), clamp(s - L, 0, L), 0);
+      else r.position.set(L + (s - 2 * L) * Math.sin(arm.rotation.y), L, (s - 2 * L) * Math.cos(arm.rotation.y));
+      r.position.addScaledVector(VIEW, 0.9);
+      r.material = closed ? brightOnTop : bright; r.renderOrder = closed ? 3 : 0;
       r.scale.setScalar(0.52 * (1 + pulse * 0.5));
     });
   };
@@ -296,7 +319,7 @@ dust.frustumCulled = false;
 scene.add(dust);
 
 // ---------- Where you are ----------
-const nav = { pos: 0, target: 0, drag: 0, peek: 0, peekTarget: 0, idle: 0 };
+const nav = { pos: 0, target: 0, drag: 0, peek: 0, peekTarget: 0, idle: 0, arm: 0, armTarget: 0 };
 const focus = new THREE.Vector3(), side = new THREE.Vector3(), cA = new THREE.Color(), cB = new THREE.Color();
 const css = document.documentElement.style;
 let shown = -1;
@@ -346,7 +369,11 @@ canvas.addEventListener('pointermove', (e) => {
   if (!ptr || e.pointerId !== ptr.id) return;
   const dx = e.clientX - ptr.x, dy = e.clientY - ptr.y;
   if (!ptr.mode && Math.hypot(dx, dy) > 10) ptr.mode = Math.abs(dx) > Math.abs(dy) ? 'peek' : 'travel';
-  if (ptr.mode === 'peek') nav.peekTarget = clamp(dx / window.innerWidth, -1, 1) * 1.1;
+  if (ptr.mode === 'peek') {
+    // The triangle is never looked round: a sideways drag turns its arm instead, like a crank.
+    if (Math.round(nav.pos) === 0) nav.armTarget = clamp(Math.abs(dx) / (window.innerWidth * 0.45), 0, 1);
+    else nav.peekTarget = clamp(dx / window.innerWidth, -1, 1) * 1.1;
+  }
   if (ptr.mode === 'travel') nav.drag = clamp(-dy / (window.innerHeight * 0.55), -1, 1);
 });
 function release(e) {
@@ -357,7 +384,7 @@ function release(e) {
     nav.pos = clamp(landed, -0.3, PIECES.length - 0.7);
     go(Math.abs(nav.drag) > 0.16 ? nav.target + Math.sign(nav.drag) : nav.target);
   }
-  nav.drag = 0; nav.peekTarget = 0; ptr = null;
+  nav.drag = 0; nav.peekTarget = 0; nav.armTarget = 0; ptr = null;
 }
 canvas.addEventListener('pointerup', release);
 canvas.addEventListener('pointercancel', release);
@@ -417,6 +444,8 @@ function frame() {
   const want = nav.target + (ptr && ptr.mode === 'travel' ? nav.drag : 0);
   nav.pos += (want - nav.pos) * Math.min(1, dt * (ptr ? 14 : 2.6));
   nav.peek += (nav.peekTarget - nav.peek) * Math.min(1, dt * (nav.peekTarget ? 12 : 3.2));
+  nav.arm += (nav.armTarget - nav.arm) * Math.min(1, dt * (nav.armTarget ? 12 : 4));
+  if (!nav.armTarget && nav.arm < 0.002) nav.arm = 0;
   paint(nav.pos);
 
   focus.copy(UP).multiplyScalar(-nav.pos * SPACING);
