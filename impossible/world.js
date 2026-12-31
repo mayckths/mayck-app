@@ -131,13 +131,20 @@ function fill(mesh, cells) {
   const corner = new THREE.Mesh(faces(['y', 'z']), solid);        // the closing corner, without the side that would cap bar one
   corner.position.set(L, L, L);
   g.add(corner);
-  for (const i of [1, 2]) {                                       // the start of bar one, redrawn over the end of bar three
+  const honestCorner = box(g, 1, 1, 1, L, L, L);                  // the same corner as a plain cube, for when you look round the side
+  const patches = [1, 2].map((i) => {                             // the start of bar one, redrawn over the end of bar three
     const m = new THREE.Mesh(faces(['y', 'z']), stitch);
     m.position.set(i, 0, 0); m.renderOrder = 2;
     g.add(m);
-  }
-  const riders = [0, 1, 2].map(() => { const r = sphere(g, 0.26, brightOnTop); r.renderOrder = 3; return r; });
+    return m;
+  });
+  const riders = [0, 1, 2].map(() => sphere(g, 0.26, brightOnTop));
   P.update = (t) => {
+    // The stitching only makes sense from the one true angle. The moment you look round it, draw the honest object.
+    const trick = Math.abs(nav.peek) < 0.012;
+    corner.visible = trick; honestCorner.visible = !trick;
+    for (const m of patches) m.visible = trick;
+    for (const r of riders) { r.material = trick ? brightOnTop : bright; r.renderOrder = trick ? 3 : 0; }
     riders.forEach((r, i) => {
       const s = ((t * 1.3 + (i * 3 * L) / riders.length) % (3 * L) + 3 * L) % (3 * L);
       r.position.set(Math.min(s, L), clamp(s - L, 0, L), clamp(s - 2 * L, 0, L)).addScaledVector(VIEW, 0.9);
@@ -223,7 +230,7 @@ function fill(mesh, cells) {
     add('botX', a, S * 2 - th, th, th, 0, -S, a); add('botZ', a, th, th, S * 2 - th, a, -S, 0);
   }
   P.update = (t) => {
-    const a = t * 0.22 + 0.35, c = Math.cos(a), s = Math.sin(a);
+    const a = t * 0.22 + 0.35, seen = a - nav.peek, c = Math.cos(seen), s = Math.sin(seen);   // allow for you looking round it
     g.rotation.y = a;
     g.scale.setScalar(1 + pulse * 0.05);
     let fx = S, fz = S, least = Infinity;                         // find the corner farthest from the eye
