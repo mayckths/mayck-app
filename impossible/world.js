@@ -11,7 +11,7 @@ const calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 const PIECES = [
   { name: 'The triangle that is not', sky: [0x1b1f5e, 0x3a2a7a], top: 0xffd9a0, left: 0xff7a59, right: 0xb23a6b, accent: 0x7df9ff, ink: 0xffffff, note: 0 },
   { name: 'Stairs without an end',    sky: [0xf2b441, 0xf28f3b], top: 0xfff4d6, left: 0x1f8a8a, right: 0x14425c, accent: 0xff4d6d, ink: 0x14213d, note: 2 },
-  { name: 'Water that climbs',       sky: [0x0c0c14, 0x1d1033], top: 0xf6f6ff, left: 0xff3cac, right: 0x2b86c5, accent: 0xffe66d, ink: 0xffffff, note: 4 },
+  { name: 'Cubes, or the holes they left',       sky: [0x0c0c14, 0x1d1033], top: 0xf6f6ff, left: 0xff3cac, right: 0x2b86c5, accent: 0xffe66d, ink: 0xffffff, note: 4 },
   { name: 'A cube with a wrong edge',          sky: [0xbfe8d9, 0x8fd0c5], top: 0xfffaf0, left: 0xef5d60, right: 0x2d3a6b, accent: 0xffb703, ink: 0x1b2a41, note: 7 },
   { name: 'Three kinds of down',       sky: [0xf6c1d0, 0xc9a7eb], top: 0xffffff, left: 0x7b6cf6, right: 0x3d2c8d, accent: 0xff8552, ink: 0x2a1b4a, note: 9 },
 ];
@@ -173,56 +173,29 @@ function fill(mesh, cells) {
   };
 })();
 
-// III. The waterfall: a level channel runs away from you, and still ends up above its own beginning.
-(function waterfall() {
-  const P = pieces[2], g = new THREE.Group(), H = 6;
-  g.scale.setScalar(1.5);
-  g.position.set(3.0, -4.6, 0.2);
+// III. Convex and concave: a stepped corner of cubes, seen dead-on, is a flat pattern of diamonds. With the pale
+// faces on top you read cubes; turn it a sixth of a circle and the same pattern becomes hollow corners.
+(function convexConcave() {
+  const P = pieces[2], g = new THREE.Group(), n = 5, cells = [];
+  g.scale.setScalar(2.0);
   P.group.add(g);
-  const corners = [[0, 0], [-4, 0], [-4, -2], [-6, -2], [-6, -6]], path = [];
-  for (let c = 0; c < corners.length - 1; c++) {
-    const [ax, az] = corners[c], [bx, bz] = corners[c + 1], n = Math.abs(bx - ax) + Math.abs(bz - az);
-    for (let i = 0; i < n; i++) path.push([ax + Math.sign(bx - ax) * i, az + Math.sign(bz - az) * i]);
-  }
-  path.push([-6, -6]);
-  const bed = new THREE.InstancedMesh(cube, solid, path.length), water = new THREE.InstancedMesh(cube, bright, path.length * 3);
-  let w = 0;
-  const put = (mesh, i, x, y, z, sx, sy, sz) => { o3.rotation.set(0, 0, 0); o3.position.set(x, y, z); o3.scale.set(sx, sy, sz); o3.updateMatrix(); mesh.setMatrixAt(i, o3.matrix); };
-  path.forEach(([x, z], i) => {
-    put(bed, i, x, -0.2, z, 1, 0.4, 1);
-    put(water, w++, x, 0.02, z, 0.5, 0.06, 0.5);                  // one unbroken ribbon of water down the middle
-    for (const n of [path[i - 1], path[i + 1]]) {
-      if (!n) continue;
-      const dx = n[0] - x, dz = n[1] - z;
-      put(water, w++, x + dx * 0.26, 0.02, z + dz * 0.26, dx ? 0.52 : 0.5, 0.06, dz ? 0.52 : 0.5);
-    }
-  });
-  water.count = w;
-  g.add(bed, water);
-  // Two posts stand on the near end and, on screen, hold up the far end.
-  box(g, 0.26, H - 0.4, 0.26, 0.5, (H - 0.4) / 2, -0.5);
-  box(g, 0.26, H - 0.4, 0.26, -0.5, (H - 0.4) / 2, 0.5);
-  for (const [x, z] of [[-4, 0], [-6, -2]]) box(g, 0.4, 2.2, 0.4, x, -1.5, z);    // equal legs: the channel really is level
-  const fall = box(g, 0.3, H, 0.08, 0, H / 2, 0, bright);
-  const splash = box(g, 0.7, 0.1, 0.7, 0, 0.05, 0, bright);
-  const drops = new THREE.InstancedMesh(cube, bright, 14), run = path.length - 1, total = run + 4;
-  g.add(drops);
+  for (let i = 0; i < n; i++) for (let j = 0; j < n - i; j++) for (let k = 0; k < n - i - j; k++) cells.push([i, j, k]);
+  // Faces keep their own tone as the block turns, so the "lit from above" cue flips with it.
+  const fixedTone = new THREE.ShaderMaterial({ uniforms: tones, vertexShader: vertexShader.replace('normalize(mat3(m) * normal)', 'normal'), fragmentShader });
+  const fixedGlow = new THREE.ShaderMaterial({ uniforms: glow, vertexShader: vertexShader.replace('normalize(mat3(m) * normal)', 'normal'), fragmentShader });
+  const mesh = new THREE.InstancedMesh(cube, fixedTone, cells.length);
+  fill(mesh, cells);
+  g.add(mesh);
+  const hoppers = [0, 1, 2, 3].map(() => box(g, 0.36, 0.36, 0.36, 0, 0, 0, fixedGlow));
   P.update = (t) => {
-    for (let i = 0; i < 14; i++) {
-      const s = ((t * 2 + (i * total) / 14) % total + total) % total;
-      if (s < run) {
-        const k = Math.floor(s), f = s - k, a = path[k], b = path[k + 1];
-        o3.position.set(a[0] + (b[0] - a[0]) * f, 0.14, a[1] + (b[1] - a[1]) * f);
-      } else {
-        const f = (s - run) / 4;
-        o3.position.set(0, H + 0.14 - f * f * H, 0.1);            // same spot on screen as the far end; now it falls
-      }
-      o3.scale.setScalar(0.16 + pulse * 0.16); o3.rotation.set(0, t + i, 0); o3.updateMatrix();
-      drops.setMatrixAt(i, o3.matrix);
-    }
-    drops.instanceMatrix.needsUpdate = true;
-    fall.scale.x = 0.3 + Math.sin(t * 9) * 0.03 + pulse * 0.25;
-    splash.scale.x = splash.scale.z = 0.7 + Math.sin(t * 7) * 0.12;
+    const u = t * 0.13, q = Math.floor(u), turn = (q + ease(clamp((u - q) * 2.2, 0, 1))) * (TAU / 6);
+    g.quaternion.setFromAxisAngle(VIEW, turn);
+    hoppers.forEach((h, i) => {                                   // each one walks a row of tops, down and back
+      const span = n - 1 - i, v = ((t * 1.1 + i * 1.9) % (span * 2 || 1)), s = span ? (v < span ? v : span * 2 - v) : 0;
+      const a = Math.min(Math.floor(s), Math.max(span - 1, 0)), f = ease(s - a), hop = Math.sin(f * Math.PI) * (0.4 + pulse * 0.7);
+      h.position.set(a + f, n - 1 - i - (a + f) + 0.68 + hop, i);
+      h.rotation.set(0, f * Math.PI / 2, 0);
+    });
   };
 })();
 
